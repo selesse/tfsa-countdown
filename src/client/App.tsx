@@ -1,26 +1,10 @@
 import confetti from "canvas-confetti";
 import { useEffect, useRef, useState } from "react";
-import { Temporal } from "@js-temporal/polyfill";
+import { ContributionRow } from "./components/ContributionRow";
 import { LogPayment } from "./components/LogPayment";
 import { ProgressSummary } from "./components/ProgressSummary";
 import { YearGrid } from "./components/YearGrid";
 import type { StorageAdapter, Summary, Contribution } from "../storage/types";
-
-function fmt(n: number): string {
-  return n.toLocaleString("en-CA", {
-    style: "currency",
-    currency: "CAD",
-    maximumFractionDigits: 0,
-  });
-}
-
-function formatDate(iso: string): string {
-  return Temporal.PlainDate.from(iso).toLocaleString("en-CA", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
 
 export function App({ storage }: { storage: StorageAdapter }) {
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -46,7 +30,14 @@ export function App({ storage }: { storage: StorageAdapter }) {
   }, []);
 
   async function handlePayment(amount: number, date: string, note?: string) {
-    const newSummary = await storage.addContribution(amount, date, note);
+    await applySummary(await storage.addContribution(amount, date, note));
+  }
+
+  async function handleEdit(id: string, amount: number, date: string, note?: string) {
+    await applySummary(await storage.updateContribution(id, amount, date, note));
+  }
+
+  async function applySummary(newSummary: Summary) {
     const newDoneYears = newSummary.yearStatus
       .filter((y) => y.status === "done")
       .map((y) => y.year);
@@ -139,33 +130,7 @@ export function App({ storage }: { storage: StorageAdapter }) {
           </h2>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {contributions.map((c) => (
-              <div
-                key={c.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "12px 14px",
-                  background: "#0f0f1a",
-                  borderRadius: 8,
-                  flexWrap: "wrap",
-                  gap: 8,
-                }}
-              >
-                <div>
-                  <span style={{ fontWeight: 600, color: "#00b894", fontSize: "1rem" }}>
-                    {fmt(c.amount)}
-                  </span>
-                  {c.note && (
-                    <span style={{ color: "#888", fontSize: "0.85rem", marginLeft: 10 }}>
-                      {c.note}
-                    </span>
-                  )}
-                </div>
-                <span style={{ color: "#666", fontSize: "0.85rem" }}>
-                  {formatDate(c.contributed_at)}
-                </span>
-              </div>
+              <ContributionRow key={c.id} contribution={c} onSave={handleEdit} />
             ))}
           </div>
         </div>

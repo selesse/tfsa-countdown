@@ -35,6 +35,19 @@ export function addContribution(
   );
 }
 
+export function updateContribution(
+  id: number,
+  amount: number,
+  date: string,
+  note?: string,
+): boolean {
+  const result = db.run(
+    "UPDATE contributions SET amount = ?, contributed_at = ?, note = ? WHERE id = ?",
+    [amount, date, note ?? null, id],
+  );
+  return result.changes > 0;
+}
+
 export function getAllContributions(): Contribution[] {
   return db
     .query("SELECT * FROM contributions ORDER BY contributed_at DESC, id DESC")

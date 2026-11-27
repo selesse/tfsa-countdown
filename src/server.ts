@@ -2,6 +2,7 @@ import {
   addContribution,
   getAllContributions,
   getTotalContributed,
+  updateContribution,
 } from "./database";
 import { computeYearStatus, TOTAL_ROOM } from "./tfsa";
 
@@ -106,6 +107,26 @@ const server = Bun.serve({
         return json({ error: "Date is required" }, 400);
       }
       addContribution(body.amount, body.date, body.note);
+      return json(getSummary());
+    }
+
+    const contributionMatch = path.match(/^\/api\/contributions\/(\d+)$/);
+    if (contributionMatch && req.method === "PUT") {
+      const id = Number.parseInt(contributionMatch[1]);
+      const body = (await req.json()) as {
+        amount: number;
+        date: string;
+        note?: string;
+      };
+      if (!body.amount || body.amount <= 0) {
+        return json({ error: "Invalid amount" }, 400);
+      }
+      if (!body.date) {
+        return json({ error: "Date is required" }, 400);
+      }
+      if (!updateContribution(id, body.amount, body.date, body.note)) {
+        return json({ error: "Contribution not found" }, 404);
+      }
       return json(getSummary());
     }
 

@@ -29,4 +29,22 @@ export class ApiAdapter implements StorageAdapter {
     }
     return res.json() as Promise<Summary>;
   }
+
+  async updateContribution(
+    id: string,
+    amount: number,
+    date: string,
+    note?: string,
+  ): Promise<Summary> {
+    const res = await fetch(`/api/contributions/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount, date, note }),
+    });
+    if (!res.ok) {
+      const err = (await res.json()) as { error: string };
+      throw new Error(err.error);
+    }
+    return res.json() as Promise<Summary>;
+  }
 }

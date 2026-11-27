@@ -56,4 +56,20 @@ export class LocalAdapter implements StorageAdapter {
     this.save(contributions);
     return this.computeSummary(contributions);
   }
+
+  async updateContribution(
+    id: string,
+    amount: number,
+    date: string,
+    note?: string,
+  ): Promise<Summary> {
+    const contributions = this.load();
+    const existing = contributions.find((c) => c.id === id);
+    if (!existing) throw new Error("Contribution not found");
+    existing.amount = amount;
+    existing.contributed_at = date;
+    existing.note = note ?? null;
+    this.save(contributions);
+    return this.computeSummary(contributions);
+  }
 }

@@ -18,4 +18,5 @@ export interface StorageAdapter {
   getSummary(): Promise<Summary>;
   getContributions(): Promise<Contribution[]>;
   addContribution(amount: number, date: string, note?: string): Promise<Summary>;
+  updateContribution(id: string, amount: number, date: string, note?: string): Promise<Summary>;
 }

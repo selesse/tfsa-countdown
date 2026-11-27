@@ -1,5 +1,6 @@
 import {
   addContribution,
+  deleteContribution,
   getAllContributions,
   getTotalContributed,
   updateContribution,
@@ -125,6 +126,14 @@ const server = Bun.serve({
         return json({ error: "Date is required" }, 400);
       }
       if (!updateContribution(id, body.amount, body.date, body.note)) {
+        return json({ error: "Contribution not found" }, 404);
+      }
+      return json(getSummary());
+    }
+
+    if (contributionMatch && req.method === "DELETE") {
+      const id = Number.parseInt(contributionMatch[1]);
+      if (!deleteContribution(id)) {
         return json({ error: "Contribution not found" }, 404);
       }
       return json(getSummary());

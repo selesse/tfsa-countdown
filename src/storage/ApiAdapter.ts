@@ -47,4 +47,15 @@ export class ApiAdapter implements StorageAdapter {
     }
     return res.json() as Promise<Summary>;
   }
+
+  async deleteContribution(id: string): Promise<Summary> {
+    const res = await fetch(`/api/contributions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      const err = (await res.json()) as { error: string };
+      throw new Error(err.error);
+    }
+    return res.json() as Promise<Summary>;
+  }
 }

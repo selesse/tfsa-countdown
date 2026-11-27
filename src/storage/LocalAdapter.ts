@@ -72,4 +72,10 @@ export class LocalAdapter implements StorageAdapter {
     this.save(contributions);
     return this.computeSummary(contributions);
   }
+
+  async deleteContribution(id: string): Promise<Summary> {
+    const contributions = this.load().filter((c) => c.id !== id);
+    this.save(contributions);
+    return this.computeSummary(contributions);
+  }
 }

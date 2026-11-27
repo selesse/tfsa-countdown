@@ -10,6 +10,7 @@ interface Props {
     date: string,
     note?: string,
   ) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }
 
 function fmt(n: number): string {
@@ -55,20 +56,37 @@ const ghostButton: React.CSSProperties = {
   cursor: "pointer",
 };
 
-export function ContributionRow({ contribution: c, onSave }: Props) {
+export function ContributionRow({ contribution: c, onSave, onDelete }: Props) {
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   function startEdit() {
     setAmount(String(c.amount));
     setDate(c.contributed_at);
     setNote(c.note ?? "");
     setError(null);
+    setConfirmingDelete(false);
     setEditing(true);
+  }
+
+  async function handleDelete() {
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      await onDelete(c.id);
+    } catch {
+      setError("Failed to delete. Try again.");
+      setSaving(false);
+    }
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -142,10 +160,27 @@ export function ContributionRow({ contribution: c, onSave }: Props) {
             {error}
           </div>
         )}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <div style={{ display: "flex", gap: 8 }}>
           <button
             type="button"
-            onClick={() => setEditing(false)}
+            onClick={handleDelete}
+            disabled={saving}
+            style={{
+              ...ghostButton,
+              marginRight: "auto",
+              color: confirmingDelete ? "#fff" : "#e17055",
+              background: confirmingDelete ? "#d63031" : "transparent",
+              borderColor: confirmingDelete ? "#d63031" : "#e1705555",
+            }}
+          >
+            {confirmingDelete ? "Confirm delete" : "Delete"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(false);
+              setConfirmingDelete(false);
+            }}
             disabled={saving}
             style={ghostButton}
           >

@@ -37,6 +37,10 @@ export function App({ storage }: { storage: StorageAdapter }) {
     await applySummary(await storage.updateContribution(id, amount, date, note));
   }
 
+  async function handleDelete(id: string) {
+    await applySummary(await storage.deleteContribution(id));
+  }
+
   async function applySummary(newSummary: Summary) {
     const newDoneYears = newSummary.yearStatus
       .filter((y) => y.status === "done")
@@ -130,7 +134,12 @@ export function App({ storage }: { storage: StorageAdapter }) {
           </h2>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {contributions.map((c) => (
-              <ContributionRow key={c.id} contribution={c} onSave={handleEdit} />
+              <ContributionRow
+                key={c.id}
+                contribution={c}
+                onSave={handleEdit}
+                onDelete={handleDelete}
+              />
             ))}
           </div>
         </div>

@@ -48,6 +48,11 @@ export function updateContribution(
   return result.changes > 0;
 }
 
+export function deleteContribution(id: number): boolean {
+  const result = db.run("DELETE FROM contributions WHERE id = ?", [id]);
+  return result.changes > 0;
+}
+
 export function getAllContributions(): Contribution[] {
   return db
     .query("SELECT * FROM contributions ORDER BY contributed_at DESC, id DESC")

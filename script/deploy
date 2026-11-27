@@ -1,43 +1,55 @@
 #!/bin/bash
-set -e
+# Deploys to selesse.ca without waiting for Watchtower.
+#
+# Normally nothing needs running: every push to main publishes
+# ghcr.io/selesse/tfsa-countdown:latest, and Watchtower on the Pi picks it up
+# within ~5 minutes. This pulls and restarts the container immediately — wait
+# for the "image" job in GitHub Actions to finish first.
+#
+# Config comes from 1Password (see .env.tpl) and is cached in .env.
+# Usage: script/deploy [--refresh]
+set -euo pipefail
 
-LOCAL_PATH="$(dirname "$0")/.."
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ENV_FILE="$ROOT/.env"
+SERVICE_NAME="tfsa-countdown"
 
-# Load from .env
-if [ -f "$LOCAL_PATH/.env" ]; then
-  export $(grep -v '^#' "$LOCAL_PATH/.env" | xargs)
+case "${1:-}" in
+  "" | --refresh) ;;
+  *)
+    echo "Usage: script/deploy [--refresh]" >&2
+    exit 2
+    ;;
+esac
+
+if [ "${1:-}" = "--refresh" ] || [ ! -f "$ENV_FILE" ]; then
+  echo "Fetching config from 1Password..."
+  op inject --force -i "$ROOT/.env.tpl" -o "$ENV_FILE"
 fi
 
-if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_PATH" ]; then
-  echo "Error: DEPLOY_HOST and DEPLOY_PATH must be set in .env"
+set -a
+# shellcheck source=/dev/null
+source "$ENV_FILE"
+set +a
+
+if [ -z "${DEPLOY_HOST:-}" ] || [ -z "${DEPLOY_PATH:-}" ]; then
+  echo "Error: DEPLOY_HOST and DEPLOY_PATH must be set (try script/deploy --refresh)"
   exit 1
 fi
 
-SERVICE_DIR="~/.config/systemd/user"
-SERVICE_NAME="tfsa-countdown"
+COMPOSE="sudo docker compose -f $(dirname "$DEPLOY_PATH")/home-logs/docker-compose.raspberrypi2.yml"
 
-echo "Copying DB from server..."
-rsync -avz "$DEPLOY_HOST:$DEPLOY_PATH/*.db" "$LOCAL_PATH/" 2>/dev/null || echo "No DB found on server (first deploy?)"
+echo "Backing up DB from $DEPLOY_HOST..."
+rsync -az "$DEPLOY_HOST:$DEPLOY_PATH/*.db" "$ROOT/" || echo "No DB found on server"
 
-echo "Syncing files to server..."
-rsync -avz --exclude 'node_modules' --exclude '*.db' --exclude 'bun.lockb' --exclude 'dist' \
-  "$LOCAL_PATH/" "$DEPLOY_HOST:$DEPLOY_PATH/"
+echo "Pulling latest image on $DEPLOY_HOST..."
+ssh "$DEPLOY_HOST" "$COMPOSE pull $SERVICE_NAME && $COMPOSE up -d $SERVICE_NAME"
 
-echo "Installing dependencies..."
-ssh "$DEPLOY_HOST" "cd $DEPLOY_PATH && ~/.bun/bin/bun install"
-
-echo "Installing user service..."
-ssh "$DEPLOY_HOST" "mkdir -p $SERVICE_DIR && cp $DEPLOY_PATH/tfsa-countdown.service $SERVICE_DIR/"
-ssh "$DEPLOY_HOST" "systemctl --user daemon-reload && systemctl --user enable $SERVICE_NAME"
-
-echo "Restarting $SERVICE_NAME service..."
-ssh "$DEPLOY_HOST" "systemctl --user restart $SERVICE_NAME"
-
-echo "Verifying service started..."
-if ssh "$DEPLOY_HOST" "sleep 2 && systemctl --user is-active $SERVICE_NAME"; then
-  echo "Done! Service restarted on $DEPLOY_HOST"
+echo "Verifying $SERVICE_NAME is serving..."
+if ssh "$DEPLOY_HOST" "sleep 3 && curl -fsS localhost:${PORT:-3002}/api/summary >/dev/null"; then
+  ssh "$DEPLOY_HOST" "sudo docker inspect $SERVICE_NAME --format 'Running revision: {{index .Config.Labels \"org.opencontainers.image.revision\"}}'"
 else
-  echo "Warning: Service may not have started correctly"
-  ssh "$DEPLOY_HOST" "systemctl --user status $SERVICE_NAME" || true
+  echo "Warning: $SERVICE_NAME is not responding"
+  ssh "$DEPLOY_HOST" "sudo docker logs --tail 30 $SERVICE_NAME" || true
   exit 1
 fi

@@ -20,19 +20,27 @@ bun run dev        # http://localhost:3000
 
 ### Deploying
 
-Copy `.env.example` to `.env` and fill it in:
+Every push to `main` deploys both versions via `.github/workflows/deploy.yml`:
+
+- **`pages`** builds the static, localStorage-backed version and publishes it
+  to GitHub Pages (selesse.com/tfsa-countdown).
+- **`image`** builds the DB-backed server as an arm64 Docker image and pushes
+  it to `ghcr.io/selesse/tfsa-countdown:latest`. On `raspberrypi2`, the
+  container is defined in the `home-logs` repo's
+  `docker-compose.raspberrypi2.yml`, and Watchtower there pulls new images
+  every 5 minutes (selesse.ca). The DB and `.env` stay on the Pi in
+  `~/git/tfsa-countdown`, mounted into the container.
+
+To deploy immediately instead of waiting for Watchtower (after the `image`
+job finishes):
 
 ```bash
-# .env
-DEPLOY_HOST=user@your-server.example.com
-DEPLOY_PATH=/home/user/git/tfsa-countdown
-PORT=3000
+script/deploy            # uses cached .env
+script/deploy --refresh  # re-fetch .env from 1Password first
 ```
 
-Then deploy:
-
-```bash
-script/deploy
-```
-
-This rsyncs the project, installs dependencies, and restarts the systemd user service on the remote host. The service file (`tfsa-countdown.service`) is installed automatically on first deploy.
+Deploy config (`DEPLOY_HOST`, `DEPLOY_PATH`, `PORT`) lives in the
+`tfsa-countdown` item in the **Home Infra** 1Password vault. On first run (or
+with `--refresh`) the script renders `.env.tpl` with `op inject` into `.env`,
+which is gitignored and reused afterwards. It also backs up the server's DB
+locally.

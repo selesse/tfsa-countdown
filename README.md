@@ -44,3 +44,35 @@ Deploy config (`DEPLOY_HOST`, `DEPLOY_PATH`, `PORT`) lives in the
 with `--refresh`) the script renders `.env.tpl` with `op inject` into `.env`,
 which is gitignored and reused afterwards. It also backs up the server's DB
 locally.
+
+---
+
+## Syncing from Questrade
+
+`script/sync-questrade` copies a person's Questrade TFSA deposits into the
+self-hosted dashboard so it doesn't depend on logging each one by hand. It runs
+on `zote`, next to the `apf-questrade-automation` container, which it reads
+(read-only, straight from its SQLite file) with `docker exec`; that app knows
+nothing about it. It then `POST`s each new deposit to `/api/contributions`.
+
+Each row it adds is noted `questrade:<activity id>`; that's how later runs know
+what was already sent, so it's safe to run as often as you like. It only sends
+CAD deposits (it warns about the rest) and dates a late-processed "AS OF"
+deposit by the day it counts from.
+
+Config is environment variables:
+
+| Variable | |
+| --- | --- |
+| `SYNC_USER_EMAIL` | Whose TFSA this dashboard tracks: their email in the Questrade app. |
+| `SYNC_SINCE` | First deposit date to send (`YYYY-MM-DD`). Rows entered by hand can't be matched to Questrade's (dates and amounts drift), so start the day after the last one. |
+| `DASHBOARD_URL` | Defaults to `http://raspberrypi2.local:3002`. |
+| `QUESTRADE_CONTAINER` | Defaults to `apf-questrade-automation-app-1`. |
+
+Try it with `--dry-run`, which prints what it would send. To run it daily, put
+the two settings in `~/.config/tfsa-countdown/sync.env` on zote and add to its
+crontab:
+
+```cron
+15 10 * * * cd /Users/alex/git/tfsa-countdown && set -a && . ~/.config/tfsa-countdown/sync.env && PATH=/opt/homebrew/bin:/usr/bin:/bin bun script/sync-questrade >> ~/Library/Logs/tfsa-countdown-sync.log 2>&1
+```

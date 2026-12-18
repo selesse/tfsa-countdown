@@ -1,0 +1,103 @@
+#!/usr/bin/env bun
+// Copies a person's Questrade TFSA deposits into this dashboard, which is
+// otherwise filled in by hand. Meant to run daily from cron on zote, beside
+// the apf-questrade-automation container it reads from; nothing in that app
+// knows about it. Idempotent: each row it adds is noted "questrade:<activity
+// id>", which is how a later run knows it was already sent.
+//
+// Config (environment):
+//   SYNC_USER_EMAIL   whose TFSA this dashboard tracks (their email in the app)
+//   SYNC_SINCE        first deposit date to send, YYYY-MM-DD. Rows entered by
+//                     hand before then can't be matched to Questrade's (their
+//                     dates and amounts drift), so start after the last one.
+//   DASHBOARD_URL     default http://raspberrypi2.local:3002
+//   QUESTRADE_CONTAINER  default apf-questrade-automation-app-1
+//
+// Usage: script/sync-questrade [--dry-run]
+import {
+  type QuestradeDeposit,
+  pendingContributions,
+} from "../src/questradeSync";
+
+const email = process.env.SYNC_USER_EMAIL;
+const since = process.env.SYNC_SINCE;
+const dashboard = (process.env.DASHBOARD_URL ?? "http://raspberrypi2.local:3002").replace(/\/$/, "");
+const container = process.env.QUESTRADE_CONTAINER ?? "apf-questrade-automation-app-1";
+const dryRun = process.argv.includes("--dry-run");
+
+if (!email || !since || !/^\d{4}-\d\d-\d\d$/.test(since)) {
+  console.error("Set SYNC_USER_EMAIL and SYNC_SINCE (YYYY-MM-DD).");
+  process.exit(2);
+}
+
+// Read-only straight from the app's SQLite file, the way the DB backup does:
+// the container has Ruby's sqlite3 but no sqlite3 binary. The email goes in
+// as an environment variable and a bound parameter, never into code.
+const READ_DEPOSITS = `
+require "sqlite3"
+require "json"
+db = SQLite3::Database.new("/app/db/production/production.sqlite3", readonly: true)
+db.results_as_hash = true
+rows = db.execute(<<~SQL, [ENV.fetch("SYNC_USER_EMAIL")])
+  SELECT activities.id, activities.trade_date, activities.description, activities.net_amount, activities.currency
+  FROM activities
+  JOIN accounts ON accounts.id = activities.account_id
+  JOIN users ON users.id = accounts.user_id
+  WHERE users.email = ? AND accounts.type = 'TFSA' AND activities.type = 'Deposits'
+SQL
+puts JSON.generate(rows)
+`;
+
+async function readDeposits(): Promise<QuestradeDeposit[]> {
+  const proc = Bun.spawn(
+    ["docker", "exec", "-w", "/app", "-e", `SYNC_USER_EMAIL=${email}`, container, "bundle", "exec", "ruby", "-e", READ_DEPOSITS],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  if ((await proc.exited) !== 0) throw new Error(`reading deposits from ${container} failed: ${err}`);
+
+  const rows = JSON.parse(out) as {
+    id: number;
+    trade_date: string;
+    description: string | null;
+    net_amount: number;
+    currency: string;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    tradeDate: r.trade_date,
+    description: r.description,
+    amount: r.net_amount,
+    currency: r.currency,
+  }));
+}
+
+async function readExistingNotes(): Promise<(string | null)[]> {
+  const res = await fetch(`${dashboard}/api/contributions`);
+  if (!res.ok) throw new Error(`GET /api/contributions: ${res.status}`);
+  return ((await res.json()) as { note: string | null }[]).map((c) => c.note);
+}
+
+const pending = pendingContributions(
+  await readDeposits(),
+  await readExistingNotes(),
+  since,
+  (message) => console.warn(message),
+);
+
+for (const contribution of pending) {
+  const line = `${contribution.date}  ${contribution.amount.toFixed(2)}  ${contribution.note}`;
+  if (dryRun) {
+    console.log(`would send ${line}`);
+    continue;
+  }
+  const res = await fetch(`${dashboard}/api/contributions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ amount: contribution.amount, date: contribution.date, note: contribution.note }),
+  });
+  if (!res.ok) throw new Error(`POST /api/contributions (${line}): ${res.status} ${await res.text()}`);
+  console.log(`sent ${line}`);
+}
+
+if (pending.length === 0) console.log("nothing new");
